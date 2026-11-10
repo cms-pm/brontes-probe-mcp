@@ -39,25 +39,46 @@ from brontes_probe_mcp.core.models import (
 )
 from brontes_probe_mcp.core.session import SessionManager
 
-# Reset-kind catalog: maps the kind literal to the exact `monitor reset ...`
-# command issued. The pyOCD gdbserver supports these as `monitor reset
-# <kind>` per its `MonitorReset` command handler.
-_RESET_KIND_TO_CMD: dict[str, str] = {
-    "soft": "monitor reset soft",
-    "hard": "monitor reset hard",
-    "sw": "monitor reset sw",
-    "system": "monitor reset system",
-    "core": "monitor reset core",
-    "backend_default": "monitor reset",
-    # Back-compat alias for pre-0.4 clients (e.g. the basanos gate's cards). pyOCD's
-    # ResetType has a distinct SYSRESETREQ (not SYSTEM), so this maps to that exact
-    # reset, preserving the behaviour such clients were qualified against.
-    "sysresetreq": "monitor reset sysresetreq",
+# Reset-kind catalog: maps each kind to the pyOCD reset type passed to
+# `monitor reset`. pyOCD rejects names outside its RESET_TYPE_MAP, so `soft`
+# and `hard` are translated rather than passed through.
+_RESET_KIND_TO_ARG: dict[str, str] = {
+    "soft": "vectreset",
+    "hard": "hw",
+    "sw": "sw",
+    "system": "system",
+    "core": "core",
+    "sysresetreq": "sysresetreq",
+    "vectreset": "vectreset",
+    "backend_default": "",
 }
 
 ResetKind = Literal[
-    "soft", "hard", "sw", "system", "core", "backend_default", "sysresetreq"
+    "soft",
+    "hard",
+    "sw",
+    "system",
+    "core",
+    "sysresetreq",
+    "vectreset",
+    "backend_default",
 ]
+
+# GDB exits 0 when a monitor command fails, so failures are found in its
+# output. These prefixes are the ones pyOCD's remote-command handler writes.
+_MONITOR_FAILURE_PREFIXES: tuple[str, ...] = (
+    "Error:",
+    "Unexpected error:",
+    "Transfer failed:",
+    "Failed to halt",
+)
+_RESET_HALTED_MARKER = "Successfully halted device on reset"
+# pyOCD reports these when the core is executing after `continue`.
+_RESUMED_MARKERS: tuple[str, ...] = (
+    "Successfully resumed device",
+    "Device entered sleep",
+)
+_MONITOR_PC_RE = re.compile(r"^pc\s*=\s*(0x[0-9a-fA-F]+)", re.MULTILINE)
 
 # Substrings in subprocess stderr that signal a corrupt pack index.
 _PACK_CORRUPT_SIGNATURES: tuple[str, ...] = (
@@ -79,6 +100,28 @@ _GDB_PREAMBLE_PREFIXES: tuple[str, ...] = (
     "For bug reporting",
     "(No debugging symbols",
 )
+
+
+def _reset_command(kind: str, halt: bool) -> str:
+    """Build the single `monitor reset` command for a reset kind."""
+    arg = _RESET_KIND_TO_ARG.get(kind)
+    if arg is None:
+        known = sorted(_RESET_KIND_TO_ARG)
+        raise ValueError(f"unknown reset kind {kind!r}; known: {known}")
+    parts = ["monitor reset"]
+    if halt:
+        parts.append("halt")
+    if arg:
+        parts.append(arg)
+    return " ".join(parts)
+
+
+def _monitor_failure(output: str) -> str | None:
+    """Return the first line reporting a failed monitor command, if any."""
+    for line in output.splitlines():
+        if line.strip().startswith(_MONITOR_FAILURE_PREFIXES):
+            return line.strip()
+    return None
 
 
 def _extract_reset_cause(stdout: str, stderr: str) -> str | None:
@@ -246,11 +289,22 @@ class BrokerCore:
             raise RuntimeError(
                 f"GDB exited {result.returncode}: {detail or '(no output)'}"
             )
-        return str(result.stdout), str(result.stderr or "")
+        stdout, stderr = str(result.stdout), str(result.stderr or "")
+        failure = _monitor_failure(f"{stdout}\n{stderr}")
+        if failure is not None:
+            raise RuntimeError(f"GDB monitor command failed: {failure}")
+        return stdout, stderr
 
     def _run_gdb(self, commands: list[str], symbol_file: Path | None = None) -> str:
         stdout, _ = self._exec_gdb(commands, symbol_file=symbol_file)
         return stdout
+
+    def _read_words(self, addr: int, words: int) -> str:
+        # GDB refuses addresses outside the backend's memory map, and that
+        # map omits peripheral registers.
+        return self._run_gdb(
+            ["set mem inaccessible-by-default off", f"x/{words}wx 0x{addr:08x}"]
+        )
 
     def program(
         self,
@@ -288,12 +342,14 @@ class BrokerCore:
             cmds.append("monitor reset")
         if halt_after:
             cmds.append("monitor halt")
-
-        output = self._run_gdb(cmds, symbol_file=sym)
+        stdout, stderr = self._exec_gdb(cmds, symbol_file=sym)
+        output = f"{stdout}\n{stderr}"
         elapsed = time.monotonic() - t0
-        programmed_bytes = _parse_gdb_load_size(output)
+        # A failed `load` followed by a successful command still exits 0.
+        programmed_bytes = _parse_gdb_load_size(f"{stdout}\n{stderr}")
         if programmed_bytes == 0:
-            programmed_bytes = artifact.stat().st_size if artifact.exists() else 0
+            detail = (stderr or stdout).strip()[:200]
+            raise RuntimeError(f"load of {artifact} was not confirmed: {detail}")
 
         flash_status: int | None = None
         if status is not None:
@@ -347,10 +403,14 @@ class BrokerCore:
         # disconnects after the command sequence completes, so the parameter
         # has no additional effect in the current implementation.
         self._require_session()
-        # "monitor resume" sends a pyocd qRcmd packet that resumes the target
-        # and returns immediately — avoids the blocking vCont;c that GDB's
-        # "continue" command issues in --batch mode.
-        self._run_gdb(["monitor resume"])
+        # pyOCD's `continue` monitor command resumes the target and returns
+        # immediately, avoiding the blocking vCont;c that GDB's own
+        # "continue" issues in --batch mode. pyOCD has no `resume` command.
+        stdout, stderr = self._exec_gdb(["monitor continue"])
+        output = f"{stdout}\n{stderr}"
+        if not any(m in output for m in _RESUMED_MARKERS):
+            detail = output.strip()[-200:] or "(no output)"
+            raise RuntimeError(f"resume was not confirmed by the backend: {detail}")
         self._log_op("resume", payload={"resumed": True})
         return ProbeState(resumed=True, halted=False)
 
@@ -362,13 +422,17 @@ class BrokerCore:
         """Reset the target via GDB monitor command.
 
         Kind catalog (pyOCD-gdbserver backend):
-          - ``soft``: vector-table reset; debug domain preserved.
-          - ``hard``: SRST line asserted; full chip reset incl. debug domain.
+          - ``soft``: VECTRESET, the same reset as ``vectreset``; debug
+            domain preserved.
+          - ``hard``: reset line driven by the probe. Has no effect unless
+            the probe's reset pin is connected to the target and working.
           - ``sw``: debugger-issued SYSRESETREQ (AIRCR); on STM32G4 this
             registers as an SRON-style boot_outcome in firmware blackboxes.
           - ``system``: NVIC system reset; preserves debug. Similar to
             ``soft`` on most Cortex-M targets.
           - ``core``: core-only reset; peripherals retain state.
+          - ``sysresetreq``: SYSRESETREQ through AIRCR, named explicitly.
+          - ``vectreset``: VECTRESET through AIRCR, named explicitly.
           - ``backend_default``: whatever the backend defaults to;
             parity with pre-2.1.2 callers that issued ``monitor reset``.
           - ``sysresetreq``: back-compat alias for pre-0.4 clients; pyOCD's
@@ -380,30 +444,49 @@ class BrokerCore:
         resets into debugger-induced ones, silently passing watchdog
         tests that should fail. For watchdog reconciliation, prefer
         ``soft`` or read the post-reset cause register directly.
+
+        With ``halt_after`` the reset and halt are one operation: the core
+        stops on its first instruction and the returned ``pc`` is read from
+        the halted core. A reset that cannot be confirmed raises
+        ``RuntimeError``.
         """
         self._require_session()
-        cmd = _RESET_KIND_TO_CMD.get(kind)
-        if cmd is None:
-            known = sorted(_RESET_KIND_TO_CMD)
-            raise ValueError(f"unknown reset kind {kind!r}; known: {known}")
-        cmds = [cmd]
-        if halt_after:
-            cmds.append("monitor halt")
+        cmd = _reset_command(kind, halt_after)
+        # GDB's cached $pc can predate a monitor reset, so the PC is read
+        # through pyOCD rather than through GDB.
+        cmds = [cmd, "monitor reg pc"] if halt_after else [cmd]
         stdout, stderr = self._exec_gdb(cmds)
-        cause_hint = _extract_reset_cause(stdout, stderr)
+        combined = f"{stdout}\n{stderr}"
+        failure: str | None = None
+        pc: int | None = None
+        if halt_after:
+            match = _MONITOR_PC_RE.search(combined)
+            if _RESET_HALTED_MARKER not in combined:
+                failure = "reset-and-halt was not confirmed by the backend"
+            elif match is None:
+                failure = "halted PC was not reported by the backend"
+            else:
+                pc = int(match.group(1), 16)
         self._log_op(
             "reset",
+            ok=failure is None,
             payload={
                 "kind": kind,
                 "halt_after": halt_after,
                 "command": cmd,
+                "pc": pc,
+                "failure": failure,
             },
         )
+        if failure is not None:
+            raise RuntimeError(f"{cmd}: {failure}")
         return ProbeState(
             reset=True,
+            halted=True if halt_after else None,
+            pc=pc,
             halted_after=halt_after,
             reset_command_echo=cmd,
-            reset_cause_hint=cause_hint,
+            reset_cause_hint=_extract_reset_cause(stdout, stderr),
         )
 
     def mem_read(
@@ -412,9 +495,14 @@ class BrokerCore:
         length: int,
         format: Literal["hex", "bytes"] = "bytes",
     ) -> MemReadResult:
+        """Read target memory or peripheral registers.
+
+        Addresses are not restricted, so reading a register with read side
+        effects, such as a UART data register, triggers those effects.
+        """
         self._require_session()
         words = max(1, (length + 3) // 4)
-        output = self._run_gdb([f"x/{words}wx 0x{addr:08x}"])
+        output = self._read_words(addr, words)
         hex_words = _parse_gdb_hex_dump(output)
         byte_count = min(length, len(hex_words) * 4)
 
@@ -482,7 +570,7 @@ class BrokerCore:
         words = max(1, (resolved_length + 3) // 4)
         # x/Nwx instead of "dump binary memory": GDB 8.3 (PlatformIO toolchain)
         # crashes with SIGSEGV running dump binary memory without an ELF loaded.
-        output = self._run_gdb([f"x/{words}wx 0x{resolved_addr:08x}"])
+        output = self._read_words(resolved_addr, words)
         hex_words = _parse_gdb_hex_dump(output)
         raw = b""
         for w in hex_words:

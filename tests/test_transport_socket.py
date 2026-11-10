@@ -17,8 +17,13 @@ from brontes_probe_mcp.core.broker import BrokerCore
 from brontes_probe_mcp.core.config import BrokerConfig
 from brontes_probe_mcp.transports.socket import _UnixServer
 
+_LOADED = (
+    "Start address 0x08000000, load size 128\n"
+    "Successfully resumed device\n"
+)
 
-def _completed(stdout: str = "", returncode: int = 0) -> CompletedProcess[str]:
+
+def _completed(stdout: str = _LOADED, returncode: int = 0) -> CompletedProcess[str]:
     return CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr="")
 
 

@@ -25,9 +25,14 @@ from brontes_probe_mcp.core.models import (
     TargetSuggestResult,
 )
 
+_LOADED = (
+    "Start address 0x08000000, load size 128\n"
+    "Successfully resumed device\n"
+)
+
 
 def _completed(
-    stdout: str = "", returncode: int = 0, stderr: str = ""
+    stdout: str = _LOADED, returncode: int = 0, stderr: str = ""
 ) -> CompletedProcess[str]:
     return CompletedProcess(
         args=[], returncode=returncode, stdout=stdout, stderr=stderr
@@ -98,9 +103,18 @@ def test_reset_hard_returns_probe_state(broker_with_session: BrokerCore) -> None
     assert result.reset is True
 
 
-def test_reset_halt_after(broker_with_session: BrokerCore, mock_run: MagicMock) -> None:
+def test_reset_halt_after(
+    broker_with_session: BrokerCore, mock_run: MagicMock
+) -> None:
+    mock_run.return_value = CompletedProcess(
+        args=[],
+        returncode=0,
+        stdout="Successfully halted device on reset\npc = 0x08000218\n",
+        stderr="",
+    )
     result = broker_with_session.reset(halt_after=True)
     assert result.halted_after is True
+    assert result.pc == 0x08000218
     args = mock_run.call_args[0][0]
     assert any("halt" in str(a) for a in args)
 
@@ -621,6 +635,87 @@ def test_audit_lane_field_set(broker: BrokerCore) -> None:
 
 
 # ── COM-003: mem_read output parsing ─────────────────────────────────────────
+
+def test_mem_read_allows_addresses_outside_the_memory_map(
+    broker_with_session: BrokerCore, mock_run: MagicMock
+) -> None:
+    broker_with_session.mem_read(addr=0x40022020, length=4)
+    args = [str(a) for a in mock_run.call_args[0][0]]
+    assert args.index("set mem inaccessible-by-default off") < args.index(
+        "x/1wx 0x40022020"
+    )
+
+
+def test_blackbox_export_allows_addresses_outside_the_memory_map(
+    broker_with_session: BrokerCore, mock_run: MagicMock, tmp_path: Path
+) -> None:
+    broker_with_session.blackbox_export(
+        out=tmp_path / "bb.bin", addr=0x40022020, length=4
+    )
+    args = [str(a) for a in mock_run.call_args[0][0]]
+    assert "set mem inaccessible-by-default off" in args
+
+
+@pytest.mark.parametrize(
+    "output", ["Error: not connected\n", "Transfer failed: fault\n"]
+)
+def test_failed_monitor_command_raises_for_every_operation(
+    broker_with_session: BrokerCore, mock_run: MagicMock, output: str
+) -> None:
+    mock_run.return_value = CompletedProcess(
+        args=[], returncode=0, stdout=output, stderr=""
+    )
+    with pytest.raises(RuntimeError, match="monitor command failed"):
+        broker_with_session.halt()
+    with pytest.raises(RuntimeError, match="monitor command failed"):
+        broker_with_session.resume()
+
+
+def test_resume_uses_pyocd_continue(
+    broker_with_session: BrokerCore, mock_run: MagicMock
+) -> None:
+    broker_with_session.resume()
+    args = [str(a) for a in mock_run.call_args[0][0]]
+    assert "monitor continue" in args and "monitor resume" not in args
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "Device is halted; a debug event may have occurred\n",
+        "Device entered lockup\n",
+        "",
+    ],
+)
+def test_resume_raises_when_core_is_not_running(
+    broker_with_session: BrokerCore, mock_run: MagicMock, output: str
+) -> None:
+    mock_run.return_value = CompletedProcess(
+        args=[], returncode=0, stdout=output, stderr=""
+    )
+    with pytest.raises(RuntimeError, match="resume was not confirmed"):
+        broker_with_session.resume()
+
+
+def test_resume_accepts_confirmation_on_stderr(
+    broker_with_session: BrokerCore, mock_run: MagicMock
+) -> None:
+    mock_run.return_value = CompletedProcess(
+        args=[], returncode=0, stdout="", stderr="Successfully resumed device\n"
+    )
+    assert broker_with_session.resume().resumed is True
+
+
+def test_program_raises_when_load_is_not_confirmed(
+    broker_with_session: BrokerCore, mock_run: MagicMock, tmp_path: Path
+) -> None:
+    elf = tmp_path / "fw.elf"
+    elf.write_bytes(b"x" * 64)
+    mock_run.return_value = CompletedProcess(
+        args=[], returncode=0, stdout="", stderr="fw.elf: No such file\n"
+    )
+    with pytest.raises(RuntimeError, match="not confirmed"):
+        broker_with_session.program(artifact=elf)
 
 
 def test_mem_read_format_hex(

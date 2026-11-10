@@ -214,8 +214,9 @@ Call session_start with target="stm32g474ceux" and pack="/path/to/STM32G4xx_DFP"
   (reports `image_digest`, `image_tag`, `protocol_version`, `session_id`).
 - **Probe operations** — `probe_program` (elf / bin / hex), `probe_halt`,
   `probe_resume`, `probe_reset` (`soft`, `hard`, `sw`, `system`, `core`,
-  `backend_default` — each maps to a documented `monitor reset` command
-  and the exact command is echoed back), `probe_mem_read`,
+  `sysresetreq`, `vectreset`, `backend_default` — each maps to a documented
+  `monitor reset` command and the exact command is echoed back; with
+  `halt_after` the halted PC is returned), `probe_mem_read`,
   `probe_blackbox_export` (explicit range required — see below).
 - **ITM / SWO trace** — `itm_stream_start`, `itm_stream_stop`,
   `itm_stream_export` (raw bytes + decoded JSONL artifact),
