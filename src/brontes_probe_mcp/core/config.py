@@ -63,6 +63,11 @@ class BrokerConfig(BaseSettings):
     gdb_host: str = "127.0.0.1"
     gdb_port: int = 3333
     log_dir: str = "/tmp/brontes-probe-mcp-logs/"
+    # Seconds to wait for the backend's GDB port after spawning it
+    # (PROBE_BROKER_SESSION_READY_TIMEOUT_S). pyOCD can take several seconds
+    # to load a pack and attach, so a short wait reports a healthy start as
+    # unhealthy.
+    session_ready_timeout_s: float = Field(default=30.0, gt=0)
     default_pack: str | None = None
     # CMSIS pack-index dir (pyOCD writes its .pidx cache here). Override via
     # PROBE_BROKER_PYOCD_PACK_INDEX_DIR for tests or non-default $HOME setups.
