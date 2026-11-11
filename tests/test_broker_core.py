@@ -28,6 +28,8 @@ from brontes_probe_mcp.core.models import (
 _LOADED = (
     "Start address 0x08000000, load size 128\n"
     "Successfully resumed device\n"
+    "Successfully halted device\n"
+    "pc = 0x08000218\n"
 )
 
 
@@ -73,6 +75,34 @@ def test_halt_returns_probe_state(broker_with_session: BrokerCore) -> None:
     result = broker.halt()
     assert isinstance(result, ProbeState)
     assert result.halted is True
+
+
+def test_halt_reports_the_pc_not_the_word_at_the_pc(
+    broker_with_session: BrokerCore, mock_run: MagicMock
+) -> None:
+    mock_run.return_value = _completed(
+        stdout="0x8000218:\t0x4b024a01\n",
+        stderr="Successfully halted device\npc = 0x08000218\n",
+    )
+    assert broker_with_session.halt().pc == 0x08000218
+    cmds = " ".join(str(a) for a in mock_run.call_args[0][0])
+    assert "monitor reg pc" in cmds and "x/1wx" not in cmds
+
+
+def test_halt_unconfirmed_raises(
+    broker_with_session: BrokerCore, mock_run: MagicMock
+) -> None:
+    mock_run.return_value = _completed(stdout="pc = 0x08000218\n")
+    with pytest.raises(RuntimeError, match="halt was not confirmed"):
+        broker_with_session.halt()
+
+
+def test_halt_without_pc_raises(
+    broker_with_session: BrokerCore, mock_run: MagicMock
+) -> None:
+    mock_run.return_value = _completed(stdout="Successfully halted device\n")
+    with pytest.raises(RuntimeError, match="PC was not reported"):
+        broker_with_session.halt()
 
 
 def test_halt_calls_subprocess(

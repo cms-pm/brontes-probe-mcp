@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `resume` issued `monitor resume`, which pyOCD does not have, so the target
   was never resumed while the call reported success. It now issues
   `monitor continue` and raises unless the core is reported running.
+- `halt` reported the word stored at the PC as the PC. It now reads the PC
+  from the backend and raises unless the halt is confirmed.
 - `session_start` waited a fixed 10 s for the backend's GDB port. pyOCD can
   need most of that to load a pack and attach, so healthy starts were
   intermittently reported as `unhealthy`. The wait now defaults to 30 s.

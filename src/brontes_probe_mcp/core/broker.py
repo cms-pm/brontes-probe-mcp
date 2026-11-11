@@ -73,6 +73,7 @@ _MONITOR_FAILURE_PREFIXES: tuple[str, ...] = (
     "Failed to halt",
 )
 _RESET_HALTED_MARKER = "Successfully halted device on reset"
+_HALTED_MARKER = "Successfully halted device"
 # pyOCD reports these when the core is executing after `continue`.
 _RESUMED_MARKERS: tuple[str, ...] = (
     "Successfully resumed device",
@@ -392,10 +393,24 @@ class BrokerCore:
 
     def halt(self) -> ProbeState:
         self._require_session()
-        output = self._run_gdb(["monitor halt", "x/1wx $pc"])
-        pc_words = _parse_gdb_hex_dump(output)
-        pc: int | None = int(pc_words[0], 16) if pc_words else None
-        self._log_op("halt", payload={"halted": True, "pc": pc})
+        # The PC is read through pyOCD: GDB's `x/1wx $pc` returns the word
+        # stored at the PC, not the PC, and its cached $pc can be stale.
+        stdout, stderr = self._exec_gdb(["monitor halt", "monitor reg pc"])
+        combined = f"{stdout}\n{stderr}"
+        match = _MONITOR_PC_RE.search(combined)
+        failure: str | None = None
+        if _HALTED_MARKER not in combined:
+            failure = "halt was not confirmed by the backend"
+        elif match is None:
+            failure = "halted PC was not reported by the backend"
+        pc = int(match.group(1), 16) if failure is None and match else None
+        self._log_op(
+            "halt",
+            ok=failure is None,
+            payload={"halted": failure is None, "pc": pc, "failure": failure},
+        )
+        if failure is not None:
+            raise RuntimeError(f"monitor halt: {failure}")
         return ProbeState(halted=True, pc=pc)
 
     def resume(self, disconnect_gdb: bool = True) -> ProbeState:
