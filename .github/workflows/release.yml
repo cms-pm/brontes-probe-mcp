@@ -48,6 +48,9 @@ jobs:
     needs: test
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-22.04
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      version: ${{ steps.meta.outputs.version }}
     permissions:
       contents: read
       packages: write
@@ -104,3 +107,64 @@ jobs:
         run: |
           cosign sign --yes \
             "ghcr.io/cms-pm/brontes-probe-mcp@${{ steps.push.outputs.digest }}"
+
+  update-pins:
+    name: Update pinned digest and release notes
+    needs: build-and-push
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build-and-push.outputs.version }}
+      DIGEST: ${{ needs.build-and-push.outputs.digest }}
+
+    steps:
+      - uses: actions/checkout@v6.0.3
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v6.2.0
+        with:
+          python-version: "3.12"
+
+      - name: Rewrite README and CHANGELOG pins
+        run: python scripts/update_pins.py "$VERSION" "$DIGEST"
+
+      - name: Open a pull request if anything changed
+        run: |
+          if git diff --quiet; then
+            echo "Pins already current for ${VERSION}."
+            exit 0
+          fi
+          branch="docs/pin-v${VERSION}-digest"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$branch"
+          git commit -am "docs: pin v${VERSION} GHCR image digest"
+          git push --force origin "$branch"
+          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')" ]; then
+            gh pr create --base main --head "$branch" \
+              --title "docs: pin v${VERSION} GHCR image digest" \
+              --body "Automated: pins \`${DIGEST}\` in README.md and CHANGELOG.md after the v${VERSION} image was built and signed."
+          fi
+
+      - name: Create the GitHub release if it does not exist
+        run: |
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            echo "Release v${VERSION} already exists."
+            exit 0
+          fi
+          {
+            echo "Image digest (pinned):"
+            echo "\`ghcr.io/cms-pm/brontes-probe-mcp@${DIGEST}\`"
+            echo
+            awk -v v="$VERSION" '
+              index($0, "## [" v "]") == 1 { f = 1; next }
+              /^## \[/ { f = 0 }
+              f' CHANGELOG.md | sed '1,/^### /{/^### /!d}'
+          } > /tmp/notes.md
+          gh release create "v${VERSION}" --verify-tag --title "v${VERSION}" \
+            --notes-file /tmp/notes.md
