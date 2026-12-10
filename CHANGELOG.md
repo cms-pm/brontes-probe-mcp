@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-09
+
 ### Fixed
 
 - `reset` kinds `soft` and `hard` passed names pyOCD rejects, so no reset

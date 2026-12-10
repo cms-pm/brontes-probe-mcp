@@ -28,7 +28,6 @@ _KINDS_TO_COMMAND: dict[str, str] = {
     "sysresetreq": "monitor reset sysresetreq",
     "vectreset": "monitor reset vectreset",
     "backend_default": "monitor reset",
-    "sysresetreq": "monitor reset sysresetreq",  # back-compat alias (pre-0.4 clients)
 }
 
 
