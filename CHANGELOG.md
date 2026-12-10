@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.4.1] - 2026-12-09
 
+Image digest (pinned):
+`ghcr.io/cms-pm/brontes-probe-mcp@sha256:cfad6acf3f22035b0df7f40a12eeaaf520f47ea1a130551177796641e804fd75`
+
 ### Fixed
 
 - `reset` kinds `soft` and `hard` passed names pyOCD rejects, so no reset
