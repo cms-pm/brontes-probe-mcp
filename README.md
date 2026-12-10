@@ -28,12 +28,12 @@ trace, all without leaving the conversation.
 
 It's the debug-probe tooling behind [*Fail Closed: Governing AI Coding Agents on Real Hardware*](https://failclosed.dev).
 
-**Status: 0.3.0 — first-use hardened.**
+**Status: 0.4.1 — first-use hardened.**
 Session lifecycle, probe operations, ITM/SWO trace (raw + decoded export),
 CMSIS pack-cache recovery, and lane supervision over three concurrent
 transports (stdio MCP, Unix socket, loopback TCP). All seven first-adopter
 friction points from the 0.2.2 retrospective are addressed — see
-[CHANGELOG.md](https://github.com/cms-pm/brontes-probe-mcp/blob/main/CHANGELOG.md#030---2026-06-16).
+[CHANGELOG.md](https://github.com/cms-pm/brontes-probe-mcp/blob/main/CHANGELOG.md#041---2026-12-09).
 
 ## Quick start
 
@@ -65,19 +65,19 @@ Add brontes-probe-mcp to .mcp.json in this project, creating it if needed:
         "-v", "${HOME}/.brontes-probe-mcp/packs:/packs",
         "-e", "PROBE_BROKER_TRANSPORTS=stdio,socket",
         "-e", "CMSIS_PACK_ROOT=/packs",
-        "ghcr.io/cms-pm/brontes-probe-mcp@sha256:4b919af0673dea01444d445b5a1abcef4ea904562afbb73a3b11cdd038bcf005"
+        "ghcr.io/cms-pm/brontes-probe-mcp@sha256:cfad6acf3f22035b0df7f40a12eeaaf520f47ea1a130551177796641e804fd75"
       ]
     }
   }
 }
 
 Then pull the image:
-docker pull ghcr.io/cms-pm/brontes-probe-mcp@sha256:4b919af0673dea01444d445b5a1abcef4ea904562afbb73a3b11cdd038bcf005
+docker pull ghcr.io/cms-pm/brontes-probe-mcp@sha256:cfad6acf3f22035b0df7f40a12eeaaf520f47ea1a130551177796641e804fd75
 
 Then tell me to restart Claude Code to load the new server.
 ```
 
-Replace `sha256:4b919af0673dea01444d445b5a1abcef4ea904562afbb73a3b11cdd038bcf005` with the digest from [CHANGELOG.md](https://github.com/cms-pm/brontes-probe-mcp/blob/main/CHANGELOG.md).
+Replace `sha256:cfad6acf3f22035b0df7f40a12eeaaf520f47ea1a130551177796641e804fd75` with the digest from [CHANGELOG.md](https://github.com/cms-pm/brontes-probe-mcp/blob/main/CHANGELOG.md).
 
 #### Docker on macOS (Docker Desktop)
 
@@ -104,7 +104,7 @@ Add brontes-probe-mcp to .mcp.json in this project, creating it if needed:
         "-e", "PROBE_BROKER_TRANSPORTS=stdio,socket",
         "-e", "CMSIS_PACK_ROOT=/packs",
         "-e", "PROBE_BROKER_GDB_HOST=host.docker.internal",
-        "ghcr.io/cms-pm/brontes-probe-mcp@sha256:4b919af0673dea01444d445b5a1abcef4ea904562afbb73a3b11cdd038bcf005"
+        "ghcr.io/cms-pm/brontes-probe-mcp@sha256:cfad6acf3f22035b0df7f40a12eeaaf520f47ea1a130551177796641e804fd75"
       ]
     }
   }
@@ -347,7 +347,7 @@ docker run -d --name brontes-probe-mcp \
   -e PROBE_BROKER_TOKEN=your-token-here \
   -p 127.0.0.1:7172:7172 \
   --device=/dev/bus/usb \
-  ghcr.io/cms-pm/brontes-probe-mcp:0.3.0
+  ghcr.io/cms-pm/brontes-probe-mcp:0.4.1
 ```
 
 ### Pinning by digest
@@ -381,7 +381,7 @@ Add the following entry to the `mcpServers` object in `~/Library/Application Sup
       "-v", "${HOME}/.brontes-probe-mcp/packs:/packs",
       "-e", "PROBE_BROKER_TRANSPORTS=stdio,socket",
       "-e", "CMSIS_PACK_ROOT=/packs",
-      "ghcr.io/cms-pm/brontes-probe-mcp@sha256:4b919af0673dea01444d445b5a1abcef4ea904562afbb73a3b11cdd038bcf005"
+      "ghcr.io/cms-pm/brontes-probe-mcp@sha256:cfad6acf3f22035b0df7f40a12eeaaf520f47ea1a130551177796641e804fd75"
     ]
   }
 }
@@ -403,7 +403,7 @@ Add to `.mcp.json` in your project root (or `~/.claude.json` for global config):
         "-v", "${HOME}/.brontes-probe-mcp/packs:/packs",
         "-e", "PROBE_BROKER_TRANSPORTS=stdio,socket",
         "-e", "CMSIS_PACK_ROOT=/packs",
-        "ghcr.io/cms-pm/brontes-probe-mcp@sha256:4b919af0673dea01444d445b5a1abcef4ea904562afbb73a3b11cdd038bcf005"
+        "ghcr.io/cms-pm/brontes-probe-mcp@sha256:cfad6acf3f22035b0df7f40a12eeaaf520f47ea1a130551177796641e804fd75"
       ]
     }
   }
@@ -426,7 +426,7 @@ Add to `~/.codex/config.json`:
         "-v", "${HOME}/.brontes-probe-mcp/packs:/packs",
         "-e", "PROBE_BROKER_TRANSPORTS=stdio,socket",
         "-e", "CMSIS_PACK_ROOT=/packs",
-        "ghcr.io/cms-pm/brontes-probe-mcp@sha256:4b919af0673dea01444d445b5a1abcef4ea904562afbb73a3b11cdd038bcf005"
+        "ghcr.io/cms-pm/brontes-probe-mcp@sha256:cfad6acf3f22035b0df7f40a12eeaaf520f47ea1a130551177796641e804fd75"
       ]
     }
   }
@@ -451,7 +451,7 @@ Add to `opencode.json` in your project root:
           "-v", "${HOME}/.brontes-probe-mcp/packs:/packs",
           "-e", "PROBE_BROKER_TRANSPORTS=stdio,socket",
           "-e", "CMSIS_PACK_ROOT=/packs",
-          "ghcr.io/cms-pm/brontes-probe-mcp@sha256:4b919af0673dea01444d445b5a1abcef4ea904562afbb73a3b11cdd038bcf005"
+          "ghcr.io/cms-pm/brontes-probe-mcp@sha256:cfad6acf3f22035b0df7f40a12eeaaf520f47ea1a130551177796641e804fd75"
         ]
       }
     }
@@ -460,7 +460,7 @@ Add to `opencode.json` in your project root:
 ```
 <!-- END client-configs -->
 
-Replace `sha256:4b919af0673dea01444d445b5a1abcef4ea904562afbb73a3b11cdd038bcf005` with the pinned digest from [CHANGELOG.md](https://github.com/cms-pm/brontes-probe-mcp/blob/main/CHANGELOG.md).
+Replace `sha256:cfad6acf3f22035b0df7f40a12eeaaf520f47ea1a130551177796641e804fd75` with the pinned digest from [CHANGELOG.md](https://github.com/cms-pm/brontes-probe-mcp/blob/main/CHANGELOG.md).
 
 ## Why "Brontes"
 

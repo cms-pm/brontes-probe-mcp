@@ -26,8 +26,8 @@ BEGIN_MARKER = "<!-- BEGIN client-configs -->"
 END_MARKER = "<!-- END client-configs -->"
 
 DEFAULT_VARS: dict[str, str] = {
-    "image_digest": "sha256:4b919af0673dea01444d445b5a1abcef4ea904562afbb73a3b11cdd038bcf005",
-    "image_tag": "0.3.0",
+    "image_digest": "sha256:cfad6acf3f22035b0df7f40a12eeaaf520f47ea1a130551177796641e804fd75",
+    "image_tag": "0.4.1",
     "container_name": "brontes-probe-mcp",
     "transports": "stdio,socket",
 }
