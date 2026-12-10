@@ -20,13 +20,14 @@ from brontes_probe_mcp.core.config import BrokerConfig
 from brontes_probe_mcp.core.models import ProbeState
 
 _KINDS_TO_COMMAND: dict[str, str] = {
-    "soft": "monitor reset soft",
-    "hard": "monitor reset hard",
+    "soft": "monitor reset vectreset",
+    "hard": "monitor reset hw",
     "sw": "monitor reset sw",
     "system": "monitor reset system",
     "core": "monitor reset core",
+    "sysresetreq": "monitor reset sysresetreq",
+    "vectreset": "monitor reset vectreset",
     "backend_default": "monitor reset",
-    "sysresetreq": "monitor reset sysresetreq",  # back-compat alias (pre-0.4 clients)
 }
 
 
@@ -89,14 +90,71 @@ def test_reset_cause_hint_populated_from_gdb_output(
     assert state.reset_cause_hint == "SYSRESETREQ asserted"
 
 
-def test_reset_halt_after_appends_monitor_halt(
+_HALTED_OUTPUT = (
+    "Resetting target with halt\n"
+    "Successfully halted device on reset\n"
+    "pc = 0x08000218\n"
+)
+
+
+def test_reset_halt_after_is_atomic_and_returns_pc(
     broker_with_session: tuple[BrokerCore, MagicMock],
 ) -> None:
     broker, mock_run = broker_with_session
-    state = broker.reset(kind="soft", halt_after=True)
+    mock_run.return_value = _completed(stdout=_HALTED_OUTPUT)
+    state = broker.reset(kind="sysresetreq", halt_after=True)
+    assert state.halted is True
     assert state.halted_after is True
-    cmd_args = mock_run.call_args[0][0]
-    assert any("monitor halt" == str(a) for a in cmd_args)
+    assert state.pc == 0x08000218
+    assert state.reset_command_echo == "monitor reset halt sysresetreq"
+    cmd_args = [str(a) for a in mock_run.call_args[0][0]]
+    assert "monitor reset halt sysresetreq" in cmd_args
+    assert "monitor halt" not in cmd_args
+
+
+def test_every_catalog_argument_is_a_valid_pyocd_reset_type() -> None:
+    from brontes_probe_mcp.core.broker import _RESET_KIND_TO_ARG
+
+    pyocd_cmdline = pytest.importorskip("pyocd.utility.cmdline")
+    for arg in filter(None, _RESET_KIND_TO_ARG.values()):
+        pyocd_cmdline.convert_reset_type(arg)
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "Unexpected error: unexpected value for reset_type option ('x')\n",
+        "Error: not connected\n",
+        "Transfer failed: fault\n",
+    ],
+)
+def test_reset_raises_when_monitor_command_fails(
+    broker_with_session: tuple[BrokerCore, MagicMock],
+    output: str,
+) -> None:
+    broker, mock_run = broker_with_session
+    mock_run.return_value = _completed(stdout=output)
+    with pytest.raises(RuntimeError):
+        broker.reset(kind="sysresetreq")
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "Failed to halt device on reset (state is RUNNING)\n",
+        "Resetting target with halt\npc = 0x08000218\n",
+        "Successfully halted device on reset\nCore is not halted; cannot read\n",
+        "",
+    ],
+)
+def test_reset_halt_after_raises_when_unconfirmed(
+    broker_with_session: tuple[BrokerCore, MagicMock],
+    output: str,
+) -> None:
+    broker, mock_run = broker_with_session
+    mock_run.return_value = _completed(stdout=output)
+    with pytest.raises(RuntimeError):
+        broker.reset(kind="sysresetreq", halt_after=True)
 
 
 def test_reset_docstring_mentions_watchdog_masking() -> None:

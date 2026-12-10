@@ -23,7 +23,15 @@ from brontes_probe_mcp.transports.tcp import _TcpServer
 _TEST_TOKEN = "parity-test-token-abc"
 
 
-def _completed(stdout: str = "", returncode: int = 0) -> CompletedProcess[str]:
+_LOADED = (
+    "Start address 0x08000000, load size 128\n"
+    "Successfully resumed device\n"
+    "Successfully halted device\n"
+    "pc = 0x08000218\n"
+)
+
+
+def _completed(stdout: str = _LOADED, returncode: int = 0) -> CompletedProcess[str]:
     return CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr="")
 
 

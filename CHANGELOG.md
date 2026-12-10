@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-09
+
+### Fixed
+
+- `reset` kinds `soft` and `hard` passed names pyOCD rejects, so no reset
+  happened while the call reported success. They now issue `vectreset` and
+  `hw`. Callers that relied on `soft` will now get a real reset.
+- Every probe operation raises when the backend reports a failed monitor
+  command, instead of returning success because GDB exited 0.
+- `program` raises when GDB does not confirm the load, instead of reporting
+  the artifact's file size.
+- `mem_read` and `blackbox_export` can read peripheral registers, which GDB
+  previously refused because the backend's memory map omits them. Addresses
+  are not restricted, so read side effects are the caller's responsibility.
+- `reset(halt_after=True)` is one atomic reset-and-halt that returns the
+  halted PC, and raises if the halt or PC cannot be confirmed.
+
+- `resume` issued `monitor resume`, which pyOCD does not have, so the target
+  was never resumed while the call reported success. It now issues
+  `monitor continue` and raises unless the core is reported running.
+- `halt` reported the word stored at the PC as the PC. It now reads the PC
+  from the backend and raises unless the halt is confirmed.
+- `session_start` waited a fixed 10 s for the backend's GDB port. pyOCD can
+  need most of that to load a pack and attach, so healthy starts were
+  intermittently reported as `unhealthy`. The wait now defaults to 30 s.
+
+### Added
+
+- `vectreset` reset kind.
+- `PROBE_BROKER_SESSION_READY_TIMEOUT_S` sets how long `session_start` waits
+  for the backend's GDB port (default 30).
+
 ## [0.4.0] - 2026-11-21
 
 STM32G4 flash reliability: `program` no longer silently no-ops, and — with the new

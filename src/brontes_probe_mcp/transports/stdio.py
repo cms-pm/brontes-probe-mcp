@@ -144,11 +144,15 @@ _TOOLS: list[types.Tool] = [
         name="probe_reset",
         description=(
             "Reset the target device. Kind catalog: 'soft' (vector reset, "
-            "debug domain preserved), 'hard' (SRST line, full chip), 'sw' "
+            "debug domain preserved), 'hard' (probe reset line; no effect "
+            "unless that pin is wired and working), 'sw' "
             "(SYSRESETREQ via AIRCR; on STM32G4 yields SRON-style boot "
             "outcome), 'system' (NVIC system reset), 'core' (core only, "
-            "peripherals retain state), 'backend_default' (whatever the "
-            "backend's default reset does). Watchdog caveat: 'hard' and "
+            "peripherals retain state), 'sysresetreq' and 'vectreset' "
+            "(named explicitly), 'backend_default' (whatever the "
+            "backend's default reset does). With halt_after the reset and "
+            "halt are atomic and the halted PC is returned; a reset that "
+            "cannot be confirmed is an error. Watchdog caveat: 'hard' and "
             "'sw' reset the debug domain and may mask IWDG-induced resets."
         ),
         inputSchema={
@@ -162,6 +166,8 @@ _TOOLS: list[types.Tool] = [
                         "sw",
                         "system",
                         "core",
+                        "sysresetreq",
+                        "vectreset",
                         "backend_default",
                     ],
                 },
@@ -171,7 +177,11 @@ _TOOLS: list[types.Tool] = [
     ),
     types.Tool(
         name="probe_mem_read",
-        description="Read target memory",
+        description=(
+            "Read target memory or peripheral registers. Addresses are not "
+            "restricted: reading a register with read side effects, such as "
+            "a UART data register, triggers them."
+        ),
         inputSchema={
             "type": "object",
             "properties": {

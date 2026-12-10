@@ -137,7 +137,9 @@ class SessionManager:
         except FileNotFoundError:
             pass
 
-    def _tcp_ready(self, host: str, port: int, timeout_s: float = 10.0) -> bool:
+    def _tcp_ready(self, host: str, port: int, timeout_s: float | None = None) -> bool:
+        if timeout_s is None:
+            timeout_s = self._config.session_ready_timeout_s
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
             try:
